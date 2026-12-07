@@ -187,7 +187,20 @@ if [[ -n "${LOAD_PROFILE:-}" ]]; then
   # ${arr[@]+"${arr[@]}"} (not "${arr[@]}"): bash 3.2 (macOS /bin/bash) treats
   # an empty array as unbound under `set -u` and aborts here for any profile
   # that leaves METHOD/CONTENT_TYPE/PAYLOAD_FILE/PAYLOAD/HEADERS all unset.
-  shape_code="$(probe_status ${shape_args[@]+"${shape_args[@]}"} "${url}")"
+  #
+  # A filter reload can transiently fail closed while the operator pushes a new
+  # Engine configuration, which turns one probe into a 403 even though the
+  # profile is measurable. Retry before declaring the cell unmeasurable; a
+  # genuine block still fails after the attempts.
+  shape_code=""
+  for attempt in 1 2 3 4 5 6; do
+    shape_code="$(probe_status ${shape_args[@]+"${shape_args[@]}"} "${url}")"
+    [[ "${shape_code}" == "${EXPECT_STATUS:-200}" ]] && break
+    if (( attempt < 6 )); then
+      warn "shape probe '${REQ_PATH}' returned '${shape_code:-?}', retrying (${attempt}/6)"
+      sleep 5
+    fi
+  done
   log "  shape probe '${REQ_PATH}' -> ${shape_code:-?} (expected ${EXPECT_STATUS:-200})"
   if [[ "${shape_code}" != "${EXPECT_STATUS:-200}" ]]; then
     err "load profile '${LOAD_PROFILE}' returned '${shape_code}', expected '${EXPECT_STATUS:-200}'."
