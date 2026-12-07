@@ -37,14 +37,8 @@ spec:
     # SecRequestBodyJsonDepthLimit 1024
     SecResponseBodyLimit 524288
     SecResponseBodyLimitAction ProcessPartial
-    SecAuditEngine RelevantOnly
-    SecAuditLogType Serial
-    SecAuditLog /dev/stdout
-    SecAuditLogFormat JSON
-    SecAuditLogParts ABIJDEFHZ
-    SecAuditLogRelevantStatus "^(40[0-3]|40[5-9]|4[1-9][0-9]|5[0-9][0-9])$"
-    SecDefaultAction "phase:1,log,auditlog,pass"
-    SecDefaultAction "phase:2,log,auditlog,pass"
+    SecDefaultAction "phase:1,log,pass"
+    SecDefaultAction "phase:2,log,pass"
     SecRule REQUEST_HEADERS:Content-Type "^(?:application(?:/soap\+|/)|text/)xml" \
      "id:200000,\
      phase:1,\
@@ -168,7 +162,6 @@ spec:
         deny,\
         status:500,\
         log,\
-        auditlog,\
         msg:'ModSecurity CRS is deployed without configuration! Please copy the crs-setup.conf.example template to crs-setup.conf, and include the crs-setup.conf file in your webserver configuration before including the CRS rules. See the INSTALL file in the CRS directory for detailed instructions',\
         tag:'OWASP_CRS',\
         ver:'OWASP_CRS/4.7.0',\
