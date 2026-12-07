@@ -9,7 +9,7 @@ spec:
     SecRuleEngine DetectionOnly
     SecRequestBodyAccess On
     SecRequestBodyLimit 13107200
-    SecRequestBodyInMemoryLimit 131072
+    SecRequestBodyInMemoryLimit 13107200
     SecRequestBodyLimitAction Reject
     SecResponseBodyAccess Off
 ---
