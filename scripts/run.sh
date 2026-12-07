@@ -115,8 +115,9 @@ fi
 # EXPECT_WASM asserts the control-plane state of the filter, which the HTTP
 # probes below cannot see: a filter attached but not blocking answers 200 to
 # the attack probe while still costing whatever it costs. suite.sh sets
-# 'false' on the baseline leg, where a WasmPlugin left attached would put WAF
-# cost inside the one number every later delta is subtracted from.
+# 'false' on the baseline leg, where a filter left attached would put WAF
+# cost inside the one number every later delta is subtracted from. CKO 0.5
+# writes a WasmPlugin and 0.6 an EnvoyFilter, so both count.
 if [[ -n "${EXPECT_WASM:-}" ]]; then
   # Validated rather than mirrored from EXPECT_BLOCK's two-if shape: a typo
   # there merely skips an optional assertion, but a typo here would silently
@@ -125,23 +126,23 @@ if [[ -n "${EXPECT_WASM:-}" ]]; then
     true|false) ;;
     *) err "invalid EXPECT_WASM='${EXPECT_WASM}' (must be 'true' or 'false')"; exit 1;;
   esac
-  if ! wasm_names="$(wasmplugin_names)"; then
-    err "cannot list WasmPlugins in '${NAMESPACE}' — WAF state unknown. Aborting."
+  if ! wasm_names="$(filter_names)"; then
+    err "cannot list WasmPlugins or EnvoyFilters in '${NAMESPACE}': WAF state unknown. Aborting."
     exit 1
   fi
   wasm_names="${wasm_names%" "}"
   if [[ "${EXPECT_WASM}" == "false" && -n "${wasm_names}" ]]; then
-    err "EXPECT_WASM=false but WasmPlugin(s) still attached: ${wasm_names}."
+    err "EXPECT_WASM=false but WAF filter(s) still attached: ${wasm_names}."
     err "A baseline measured now would carry WAF cost and understate every delta"
     err "computed against it. Run scripts/waf.sh off and let it confirm. Aborting."
     exit 1
   fi
   if [[ "${EXPECT_WASM}" == "true" && -z "${wasm_names}" ]]; then
-    err "EXPECT_WASM=true but no WasmPlugin in '${NAMESPACE}' (filter never attached?)."
+    err "EXPECT_WASM=true but no WasmPlugin or EnvoyFilter in '${NAMESPACE}' (filter never attached?)."
     err "The run would measure a bypassed WAF. Aborting."
     exit 1
   fi
-  ok "WasmPlugin state matches EXPECT_WASM=${EXPECT_WASM}"
+  ok "WAF filter state matches EXPECT_WASM=${EXPECT_WASM}"
 fi
 
 # --- validity probe ---------------------------------------------------------

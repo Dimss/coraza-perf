@@ -14,8 +14,9 @@
 #   POLL_CACHE=true                  Enable cache polling (ruleSetCacheServer);
 #                                    default is static-embedded rules.
 #   POLL_INTERVAL_SECONDS=15         Poll cadence when POLL_CACHE=true.
-#   WASM_WAIT_TIMEOUT=60             Seconds 'off' waits for the WasmPlugin to
-#                                    be withdrawn; it exits non-zero if it is
+#   WASM_WAIT_TIMEOUT=60             Seconds 'off' waits for the WAF filter
+#                                    (WasmPlugin or EnvoyFilter) to be
+#                                    withdrawn; it exits non-zero if it is
 #                                    still attached, so no caller measures a
 #                                    baseline through a live WAF filter.
 #
@@ -74,7 +75,7 @@ case "${cmd}" in
     log "Waiting for Engine '${ENGINE_NAME}' to be Ready"
     "${CLI}" wait -n "${NAMESPACE}" "engine/${ENGINE_NAME}" --for=condition=Ready --timeout="${WAIT_TIMEOUT}"
 
-    warn "Allow Istio to apply the WasmPlugin to the Gateway Envoy (plus one poll"
+    warn "Allow Istio to apply the WAF filter to the Gateway Envoy (plus one poll"
     warn "interval ~15s if the cache is enabled) before measuring; run.sh validity-checks."
     ok "WAF enabled."
     ;;
@@ -88,45 +89,46 @@ case "${cmd}" in
     "${CLI}" delete -n "${NAMESPACE}" engine "${ENGINE_NAME}" --ignore-not-found
     # The delete returns when the API server accepts it, not when the filter is
     # gone. This used to print an unconditional reminder to wait; waiting for
-    # the WasmPlugin to actually disappear is both quieter when it works and a
-    # real gate when it doesn't, because the failure it guards against — a
-    # baseline measured with the filter still attached — produces a plausible
+    # the WAF filter to actually disappear is both quieter when it works and a
+    # real gate when it doesn't, because the failure it guards against, a
+    # baseline measured with the filter still attached, produces a plausible
     # number rather than an error.
-    log "Waiting up to ${WASM_WAIT_TIMEOUT}s for the WasmPlugin to be withdrawn"
-    rc=0; wait_wasmplugin_absent "${WASM_WAIT_TIMEOUT}" || rc=$?
+    log "Waiting up to ${WASM_WAIT_TIMEOUT}s for the WAF filter to be withdrawn"
+    rc=0; wait_filter_absent "${WASM_WAIT_TIMEOUT}" || rc=$?
     case "${rc}" in
       0)
-        ok "WasmPlugin withdrawn from namespace '${NAMESPACE}'."
+        ok "WAF filter withdrawn from namespace '${NAMESPACE}'."
         ok "WAF disabled."
         ;;
       2)
-        err "Cannot list WasmPlugins in '${NAMESPACE}' — the WAF state is unknown."
+        err "Cannot list WasmPlugins or EnvoyFilters in '${NAMESPACE}': the WAF state is unknown."
         err "Refusing to report the WAF off: a baseline measured now may include WAF cost."
         exit 1
         ;;
       *)
-        still="$(wasmplugin_names || true)"
-        err "WasmPlugin still attached after ${WASM_WAIT_TIMEOUT}s: ${still%" "}"
+        still="$(filter_names || true)"
+        err "WAF filter still attached after ${WASM_WAIT_TIMEOUT}s: ${still%" "}"
         err "Envoy is likely still running the WAF filter, so a baseline measured now would"
         err "include its cost and understate every delta computed against it."
-        err "Check the operator: ${CLI} get engine,wasmplugin -n ${NAMESPACE}"
+        err "Check the operator: ${CLI} get engine,wasmplugin,envoyfilter -n ${NAMESPACE}"
         exit 1
         ;;
     esac
     ;;
   status)
-    # Diagnostic, so it reports rather than exits — but it must not report
+    # Diagnostic, so it reports rather than exits, but it must not report
     # silence as "nothing configured". Both gets swallow their stderr, so with
     # no CRDs this printed two blank lines, which reads exactly like a healthy
     # WAF-off cluster.
     missing="$(missing_operator_crds)"
     if [[ -n "${missing}" ]]; then
       warn "Coraza operator CRDs not found: ${missing}"
-      warn "Engine/RuleSet state is unknown, not empty — scripts/prereqs/install-operator.sh"
+      warn "Engine/RuleSet state is unknown, not empty. See scripts/prereqs/install-operator.sh"
     else
       "${CLI}" get -n "${NAMESPACE}" engine,ruleset,rulesource 2>/dev/null || true
     fi
     "${CLI}" get -n "${NAMESPACE}" wasmplugin 2>/dev/null || true
+    "${CLI}" get -n "${NAMESPACE}" envoyfilter -l waf.k8s.coraza.io/engine-name 2>/dev/null || true
     ;;
   *)
     echo "usage: waf.sh {on <ruleset>|off|status}" >&2; exit 1;;
