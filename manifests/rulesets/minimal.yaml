@@ -8,6 +8,9 @@ spec:
   rules: |
     SecRuleEngine DetectionOnly
     SecRequestBodyAccess On
+    SecRequestBodyLimit 13107200
+    SecRequestBodyInMemoryLimit 13107200
+    SecRequestBodyLimitAction Reject
     SecResponseBodyAccess Off
 ---
 apiVersion: waf.k8s.coraza.io/v1alpha1

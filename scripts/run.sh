@@ -115,8 +115,9 @@ fi
 # EXPECT_WASM asserts the control-plane state of the filter, which the HTTP
 # probes below cannot see: a filter attached but not blocking answers 200 to
 # the attack probe while still costing whatever it costs. suite.sh sets
-# 'false' on the baseline leg, where a WasmPlugin left attached would put WAF
-# cost inside the one number every later delta is subtracted from.
+# 'false' on the baseline leg, where a filter left attached would put WAF
+# cost inside the one number every later delta is subtracted from. CKO 0.5
+# writes a WasmPlugin and 0.6 an EnvoyFilter, so both count.
 if [[ -n "${EXPECT_WASM:-}" ]]; then
   # Validated rather than mirrored from EXPECT_BLOCK's two-if shape: a typo
   # there merely skips an optional assertion, but a typo here would silently
@@ -125,23 +126,23 @@ if [[ -n "${EXPECT_WASM:-}" ]]; then
     true|false) ;;
     *) err "invalid EXPECT_WASM='${EXPECT_WASM}' (must be 'true' or 'false')"; exit 1;;
   esac
-  if ! wasm_names="$(wasmplugin_names)"; then
-    err "cannot list WasmPlugins in '${NAMESPACE}' — WAF state unknown. Aborting."
+  if ! wasm_names="$(filter_names)"; then
+    err "cannot list WasmPlugins or EnvoyFilters in '${NAMESPACE}': WAF state unknown. Aborting."
     exit 1
   fi
   wasm_names="${wasm_names%" "}"
   if [[ "${EXPECT_WASM}" == "false" && -n "${wasm_names}" ]]; then
-    err "EXPECT_WASM=false but WasmPlugin(s) still attached: ${wasm_names}."
+    err "EXPECT_WASM=false but WAF filter(s) still attached: ${wasm_names}."
     err "A baseline measured now would carry WAF cost and understate every delta"
     err "computed against it. Run scripts/waf.sh off and let it confirm. Aborting."
     exit 1
   fi
   if [[ "${EXPECT_WASM}" == "true" && -z "${wasm_names}" ]]; then
-    err "EXPECT_WASM=true but no WasmPlugin in '${NAMESPACE}' (filter never attached?)."
+    err "EXPECT_WASM=true but no WasmPlugin or EnvoyFilter in '${NAMESPACE}' (filter never attached?)."
     err "The run would measure a bypassed WAF. Aborting."
     exit 1
   fi
-  ok "WasmPlugin state matches EXPECT_WASM=${EXPECT_WASM}"
+  ok "WAF filter state matches EXPECT_WASM=${EXPECT_WASM}"
 fi
 
 # --- validity probe ---------------------------------------------------------
@@ -186,7 +187,20 @@ if [[ -n "${LOAD_PROFILE:-}" ]]; then
   # ${arr[@]+"${arr[@]}"} (not "${arr[@]}"): bash 3.2 (macOS /bin/bash) treats
   # an empty array as unbound under `set -u` and aborts here for any profile
   # that leaves METHOD/CONTENT_TYPE/PAYLOAD_FILE/PAYLOAD/HEADERS all unset.
-  shape_code="$(probe_status ${shape_args[@]+"${shape_args[@]}"} "${url}")"
+  #
+  # A filter reload can transiently fail closed while the operator pushes a new
+  # Engine configuration, which turns one probe into a 403 even though the
+  # profile is measurable. Retry before declaring the cell unmeasurable; a
+  # genuine block still fails after the attempts.
+  shape_code=""
+  for attempt in 1 2 3 4 5 6; do
+    shape_code="$(probe_status ${shape_args[@]+"${shape_args[@]}"} "${url}")"
+    [[ "${shape_code}" == "${EXPECT_STATUS:-200}" ]] && break
+    if (( attempt < 6 )); then
+      warn "shape probe '${REQ_PATH}' returned '${shape_code:-?}', retrying (${attempt}/6)"
+      sleep 5
+    fi
+  done
   log "  shape probe '${REQ_PATH}' -> ${shape_code:-?} (expected ${EXPECT_STATUS:-200})"
   if [[ "${shape_code}" != "${EXPECT_STATUS:-200}" ]]; then
     err "load profile '${LOAD_PROFILE}' returned '${shape_code}', expected '${EXPECT_STATUS:-200}'."

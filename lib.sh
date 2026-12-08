@@ -123,10 +123,10 @@ LOADGEN_CONTAINER="${LOADGEN_CONTAINER:-fortio}"
 OPERATOR_CONTAINER="${OPERATOR_CONTAINER:-}"
 
 WAIT_TIMEOUT="${WAIT_TIMEOUT:-180s}"
-# How long waf.sh waits for the operator to withdraw the WasmPlugin after the
-# Engine is deleted. Separate from WAIT_TIMEOUT because this one gates a
-# measurement rather than a provisioning step: it should fail fast and loudly
-# rather than sit for three minutes.
+# How long waf.sh waits for the operator to withdraw the WAF filter (WasmPlugin
+# or EnvoyFilter) after the Engine is deleted. Separate from WAIT_TIMEOUT
+# because this one gates a measurement rather than a provisioning step: it
+# should fail fast and loudly rather than sit for three minutes.
 WASM_WAIT_TIMEOUT="${WASM_WAIT_TIMEOUT:-60}"
 
 # --- prerequisites (scripts/prereqs/ only) ----------------------------------
@@ -308,12 +308,12 @@ require_prereqs() {
   export PREREQS_CHECKED=true
 }
 
-# Space-separated names of the WasmPlugins in the test namespace, which is the
-# control-plane view of whether Envoy is running the WAF filter. The operator
-# applies one per Engine via SSA into the gateway's own namespace, and that
-# namespace belongs to this harness, so anything listed here is the WAF under
-# test. No CRD means Istio cannot load a WASM filter at all, so report none.
-# Deliberately no '|| true' on the query: a failed lookup must surface as a
+# Space-separated names of the WAF filters attached in the test namespace.
+# CKO 0.5 writes an Istio WasmPlugin; CKO 0.6 writes an EnvoyFilter labelled
+# with the Engine name and serves the module over ECDS. Both are the
+# control-plane view of whether Envoy is running the WAF, and that namespace
+# belongs to this harness, so anything listed is the WAF under test.
+# Deliberately no '|| true' on the queries: a failed lookup must surface as a
 # non-zero exit ("cannot tell"), never as an empty list ("nothing attached").
 wasmplugin_names() {
   has_crd wasmplugins.extensions.istio.io || return 0
@@ -321,18 +321,33 @@ wasmplugin_names() {
     -o jsonpath='{range .items[*]}{.metadata.name}{" "}{end}'
 }
 
-# Block until no WasmPlugin is left in the namespace.
+envoyfilter_names() {
+  has_crd envoyfilters.networking.istio.io || return 0
+  "${CLI}" get envoyfilter -n "${NAMESPACE}" \
+    -l waf.k8s.coraza.io/engine-name \
+    -o jsonpath='{range .items[*]}{.metadata.name}{" "}{end}'
+}
+
+filter_names() {
+  local wasm envoy
+  wasm="$(wasmplugin_names)" || return 1
+  envoy="$(envoyfilter_names)" || return 1
+  printf '%s%s' "${wasm}" "${envoy}"
+}
+
+# Block until no WAF filter is left in the namespace.
 #   0 = gone, 1 = still there at the deadline, 2 = could not tell.
 # Deleting the Engine only tells the operator to withdraw the filter: the
-# WasmPlugin outlives the Engine by however long reconciliation takes, and
-# Envoy keeps running the filter until istiod pushes the removal. A baseline
-# measured inside that gap folds WAF cost into the number every later delta is
-# subtracted from, which shrinks the reported overhead while looking valid.
-wait_wasmplugin_absent() {
+# WasmPlugin or EnvoyFilter outlives the Engine by however long reconciliation
+# takes, and Envoy keeps running the filter until istiod pushes the removal. A
+# baseline measured inside that gap folds WAF cost into the number every later
+# delta is subtracted from, which shrinks the reported overhead while looking
+# valid.
+wait_filter_absent() {
   local timeout="${1:-${WASM_WAIT_TIMEOUT}}" deadline names
   deadline=$(( $(date +%s) + timeout ))
   while :; do
-    names="$(wasmplugin_names)" || return 2
+    names="$(filter_names)" || return 2
     [[ -z "${names// /}" ]] && return 0
     (( $(date +%s) >= deadline )) && return 1
     sleep 2

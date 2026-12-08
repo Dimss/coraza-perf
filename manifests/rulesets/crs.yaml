@@ -29,7 +29,7 @@ spec:
     SecRuleEngine DetectionOnly
     SecRequestBodyAccess On
     SecRequestBodyLimit 13107200
-    SecRequestBodyInMemoryLimit 131072
+    SecRequestBodyInMemoryLimit 13107200
     SecRequestBodyLimitAction Reject
     SecResponseBodyAccess On
     SecResponseBodyMimeType text/plain text/html text/xml application/json
@@ -37,14 +37,8 @@ spec:
     # SecRequestBodyJsonDepthLimit 1024
     SecResponseBodyLimit 524288
     SecResponseBodyLimitAction ProcessPartial
-    SecAuditEngine RelevantOnly
-    SecAuditLogType Serial
-    SecAuditLog /dev/stdout
-    SecAuditLogFormat JSON
-    SecAuditLogParts ABIJDEFHZ
-    SecAuditLogRelevantStatus "^(40[0-3]|40[5-9]|4[1-9][0-9]|5[0-9][0-9])$"
-    SecDefaultAction "phase:1,log,auditlog,pass"
-    SecDefaultAction "phase:2,log,auditlog,pass"
+    SecDefaultAction "phase:1,log,pass"
+    SecDefaultAction "phase:2,log,pass"
     SecRule REQUEST_HEADERS:Content-Type "^(?:application(?:/soap\+|/)|text/)xml" \
      "id:200000,\
      phase:1,\
@@ -168,7 +162,6 @@ spec:
         deny,\
         status:500,\
         log,\
-        auditlog,\
         msg:'ModSecurity CRS is deployed without configuration! Please copy the crs-setup.conf.example template to crs-setup.conf, and include the crs-setup.conf file in your webserver configuration before including the CRS rules. See the INSTALL file in the CRS directory for detailed instructions',\
         tag:'OWASP_CRS',\
         ver:'OWASP_CRS/4.7.0',\
@@ -2645,7 +2638,7 @@ spec:
     # * https://www.sonarsource.com/blog/joomla-takeover-in-20-seconds-with-ldap-injection-cve-2017-14596/
     # * https://github.com/SpiderLabs/owasp-modsecurity-crs/issues/276#issue-126581660
     
-    SecRule REQUEST_COOKIES|!REQUEST_COOKIES:/__utm/|REQUEST_COOKIES_NAMES|ARGS_NAMES|ARGS|XML:/* "@rx ^[^:\(\)\&\|\!\<\>\~]*\)\s*(?:\((?:[^,\(\)\=\&\|\!\<\>\~]+[><~]?=|\s*[&!|]\s*(?:\)|\()?\s*)|\)\s*\(\s*[\&\|\!]\s*|[&!|]\s*\([^\(\)\=\&\|\!\<\>\~]+[><~]?=[^:\(\)\&\|\!\<\>\~]*)" \
+    SecRule REQUEST_COOKIES|!REQUEST_COOKIES:/__utm/|REQUEST_COOKIES_NAMES|ARGS_NAMES|ARGS|XML:/* "@rx ^[^:()&|!<>~]*\)\s*(?:\((?:[^,()=&|!<>~]+[><~]?=|\s*[&!|]\s*(?:\)|\()?\s*)|\)\s*\(\s*[&|!]\s*|[&!|]\s*\([^()=&|!<>~]+[><~]?=[^:()&|!<>~]*)" \
         "id:921200,\
         phase:2,\
         block,\
@@ -4102,7 +4095,7 @@ spec:
     #
     # https://access.redhat.com/articles/1212303
     #
-    SecRule REQUEST_HEADERS|REQUEST_LINE "@rx ^\(\s*\)\s+{" \
+    SecRule REQUEST_HEADERS|REQUEST_LINE "@rx ^\(\s*\)\s+\{" \
         "id:932170,\
         phase:1,\
         block,\
@@ -4123,7 +4116,7 @@ spec:
         setvar:'tx.rce_score=+%{tx.critical_anomaly_score}',\
         setvar:'tx.inbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}'"
     
-    SecRule ARGS_NAMES|ARGS|FILES_NAMES "@rx ^\(\s*\)\s+{" \
+    SecRule ARGS_NAMES|ARGS|FILES_NAMES "@rx ^\(\s*\)\s+\{" \
         "id:932171,\
         phase:2,\
         block,\
@@ -5614,7 +5607,7 @@ spec:
     # https://www.exploit-db.com/exploits/39033/ (X-Forwarded-For header)
     # http://karmainsecurity.com/KIS-2015-10 (Host header)
     #
-    SecRule REQUEST_COOKIES|!REQUEST_COOKIES:/__utm/|REQUEST_COOKIES_NAMES|REQUEST_HEADERS|ARGS_NAMES|ARGS|XML:/* "@rx [oOcC]:\d+:\".+?\":\d+:{.*}" \
+    SecRule REQUEST_COOKIES|!REQUEST_COOKIES:/__utm/|REQUEST_COOKIES_NAMES|REQUEST_HEADERS|ARGS_NAMES|ARGS|XML:/* "@rx [oOcC]:\d+:\".+?\":\d+:\{.*\}" \
         "id:933170,\
         phase:2,\
         block,\
@@ -5660,16 +5653,16 @@ spec:
     #   \$+
     #       The variable's '$' char, or multiple '$' for 'variable variables':
     #       http://php.net/manual/en/language.variables.variable.php
-    #   (?:[a-zA-Z_\x7f-\xff][a-zA-Z0-9_\x7f-\xff]*|\s*{.+})
+    #   (?:[a-zA-Z_\x7f-\xff][a-zA-Z0-9_\x7f-\xff]*|\s*\{.+\})
     #       One of the following:
     #       - A variable name; regexp from http://php.net/language.variables.basics
     #       - A nonempty expression for variable variables: ${'fn'} or $ {'fn'}
-    #   (?:\s|\[.+\]|{.+}|/\*.*\*/|//.*|#.*)*
+    #   (?:\s|\[.+\]|\{.+\}|/\*.*\*/|//.*|#.*)*
     #       Optional whitespace, array access, or comments
     #   \(.*\)
     #       Parentheses optionally containing function parameters
     #
-    SecRule REQUEST_COOKIES|!REQUEST_COOKIES:/__utm/|REQUEST_COOKIES_NAMES|REQUEST_FILENAME|ARGS_NAMES|ARGS|XML:/* "@rx \$+(?:[a-zA-Z_\x7f-\xff][a-zA-Z0-9_\x7f-\xff]*|\s*{.+})(?:\s|\[.+\]|{.+}|/\*.*\*/|//.*|#.*)*\(.*\)" \
+    SecRule REQUEST_COOKIES|!REQUEST_COOKIES:/__utm/|REQUEST_COOKIES_NAMES|REQUEST_FILENAME|ARGS_NAMES|ARGS|XML:/* "@rx \$+(?:[a-zA-Z_\x7f-\xff][a-zA-Z0-9_\x7f-\xff]*|\s*\{.+\})(?:\s|\[.+\]|\{.+\}|/\*.*\*/|//.*|#.*)*\(.*\)" \
         "id:933180,\
         phase:2,\
         block,\
@@ -7288,7 +7281,7 @@ spec:
     # Decoded argument:
     # {{constructor.constructor('alert(1)')()}}
     #
-    SecRule REQUEST_COOKIES|!REQUEST_COOKIES:/__utm/|REQUEST_COOKIES_NAMES|ARGS_NAMES|ARGS|REQUEST_FILENAME|XML:/* "@rx {{.*?}}" \
+    SecRule REQUEST_COOKIES|!REQUEST_COOKIES:/__utm/|REQUEST_COOKIES_NAMES|ARGS_NAMES|ARGS|REQUEST_FILENAME|XML:/* "@rx \{\{.*?\}\}" \
         "id:941380,\
         phase:2,\
         block,\
